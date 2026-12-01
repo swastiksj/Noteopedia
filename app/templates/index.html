@@ -233,7 +233,7 @@
                     <strong>Subject:</strong> {{ note.subject }}<br>
                     <strong>Type:</strong> {{ note.type }}
                 </p>
-                <a href="{{ note.file_url }}" download="{{ note.title }}.pdf">Download</a>
+                <a href="{{ url_for('main.download_note', note_id=note.id) }}">Download</a>
             </div>
         </div>
     </div>

@@ -80,10 +80,10 @@
                         <td>{{ note[1] }}</td>
                         <td>{{ note[2] }}</td>
                         <td>
-                            <a href="{{ note.file_url }}" target="_blank">Download</a>
+                            <a href="{{ url_for('main.download_note', note_id=note[3]) }}" target="_blank">Download</a>
                             {% if session.get('admin') %}
-                                <a href="/edit/{{ note[4] }}" class="btn btn-sm btn-warning">Edit</a>
-                                <a href="/delete/{{ note[4] }}" class="btn btn-sm btn-danger" onclick="return confirm('Are you sure?')">Delete</a>
+                                <a href="/edit/{{ note[3] }}" class="btn btn-sm btn-warning">Edit</a>
+                                <a href="/delete/{{ note[3] }}" class="btn btn-sm btn-danger" onclick="return confirm('Are you sure?')">Delete</a>
                             {% endif %}
                         </td>
                     </tr>
@@ -99,10 +99,10 @@
                 <h5>{{ note[0] }}</h5>
                 <p><strong>Subject:</strong> {{ note[1] }}<br>
                    <strong>Type:</strong> {{ note[2] }}</p>
-                <a href="{{ note.file_url }}" download="{{ note.title }}.pdf">Download</a>
+                <a href="{{ url_for('main.download_note', note_id=note[3]) }}">Download</a>
                 {% if session.get('admin') %}
-                    <a href="/edit/{{ note[4] }}" class="btn btn-warning btn-sm">Edit</a>
-                    <a href="/delete/{{ note[4] }}" class="btn btn-danger btn-sm" onclick="return confirm('Are you sure?')">Delete</a>
+                    <a href="/edit/{{ note[3] }}" class="btn btn-warning btn-sm">Edit</a>
+                    <a href="/delete/{{ note[3] }}" class="btn btn-danger btn-sm" onclick="return confirm('Are you sure?')">Delete</a>
                 {% endif %}
             </div>
             {% endfor %}

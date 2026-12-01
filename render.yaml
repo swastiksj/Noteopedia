@@ -1,14 +1,27 @@
 services:
   - type: web
     name: noteopedia
-    env: python
+    runtime: python
     buildCommand: pip install -r requirements.txt
     startCommand: gunicorn run:app
     envVars:
-      - key: DATABASE_URL
-        fromDatabase:
-          name: noteopedia-db
-          property: connectionString
-databases:
-  - name: noteopedia-db
-    plan: free
+      - key: MYSQL_DATABASE_URL
+        sync: false
+      - key: UPLOAD_SIGNING_SECRET
+        sync: false
+      - key: PHP_PDF_SERVICE_URL
+        fromService:
+          type: web
+          name: noteopedia-pdf-service
+          property: host
+  - type: web
+    name: noteopedia-pdf-service
+    runtime: docker
+    dockerfilePath: ./php-upload/Dockerfile
+    dockerContext: ./php-upload
+    healthCheckPath: /health.php
+    envVars:
+      - key: MYSQL_DATABASE_URL
+        sync: false
+      - key: UPLOAD_SIGNING_SECRET
+        sync: false

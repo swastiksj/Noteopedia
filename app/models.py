@@ -2,6 +2,8 @@ from . import db
 from flask_login import UserMixin
 from . import login_manager
 from datetime import datetime
+from sqlalchemy.dialects.mysql import LONGBLOB
+from sqlalchemy.orm import deferred
 
 # Load user for Flask-Login
 @login_manager.user_loader
@@ -20,8 +22,13 @@ class Note(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     title = db.Column(db.String(150), nullable=False)
     subject = db.Column(db.String(150), nullable=False)
-    file_url = db.Column(db.String(500), nullable=False)  # Cloudinary file URL
-    public_id = db.Column(db.String(200), nullable=True)   # Cloudinary public_id for deletion
+    file_url = db.Column(db.String(500), nullable=True)  # Legacy Cloudinary URL
+    pdf_data = deferred(
+        db.Column(
+            db.LargeBinary().with_variant(LONGBLOB(), "mysql"),
+            nullable=True
+        )
+    )
     level = db.Column(db.String(100), nullable=True)       # e.g., Class 10, Degree, etc.
     type = db.Column(db.String(100), nullable=True)        # e.g., Notes, Question Paper, etc.
     download_count = db.Column(db.Integer, default=0)

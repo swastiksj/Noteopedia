@@ -1,9 +1,15 @@
 import os
-import re
-import cloudinary.uploader
-from flask import Blueprint, render_template, request, redirect, url_for, flash, session, jsonify
+import base64
+import hashlib
+import hmac
+import json
+import secrets
+import time
+from io import BytesIO
+from flask import Blueprint, current_app, render_template, request, redirect, url_for, flash, session, send_file
 from flask_login import login_user, logout_user, UserMixin
 from sqlalchemy import text
+import requests
 from .forms import QuestionForm, LoginForm, UploadForm, EditForm, ContactForm
 from .models import Note, Contact, db
 
@@ -57,44 +63,101 @@ def admin_dashboard():
     notes = Note.query.all()
     return render_template('admin_dashboard.html', notes=notes, form=form)
 
-# Upload Note (Cloudinary)
+# Upload Note
 @main.route('/upload_note', methods=['POST'])
 def upload():
+    if not session.get('admin'):
+        return redirect(url_for('main.admin_login'))
+
     form = UploadForm()
     if form.validate_on_submit():
         file = form.pdf_file.data
-        if file:
-            filename = file.filename
-            # Sanitize filename: only letters, numbers, dash, underscore, dot
-            filename = re.sub(r'[^A-Za-z0-9_\-\.]', '', filename.replace(' ', '_'))
-            if not filename.lower().endswith('.pdf'):
-                filename += '.pdf'
-
-            # Upload to Cloudinary (do NOT set filename=...)
-            result = cloudinary.uploader.upload(
-                file,
-                resource_type="auto",
-                folder="noteopedia_pdfs",
-                public_id=None
-            )
-            file_url = result.get("secure_url")
-
-            # Save into database with all fields
-            new_note = Note(
-                title=form.title.data,
-                subject=form.subject.data,
-                level=form.level.data,
-                type=form.type.data,
-                file_url=file_url,
-            )
-            db.session.add(new_note)
-            db.session.commit()
-
-            flash("✅ PDF uploaded successfully!", "success")
+        service_url = current_app.config['PHP_PDF_SERVICE_URL']
+        signing_secret = current_app.config['UPLOAD_SIGNING_SECRET']
+        if not service_url or not signing_secret:
+            current_app.logger.error("PHP PDF service URL or upload signing secret is not configured")
+            flash("PDF upload service is not configured. Contact the site administrator.", "danger")
             return redirect(url_for('main.admin_dashboard'))
-            
-        flash("❌ Invalid file format. Please upload a PDF.", "danger")
+
+        claims = {
+            "exp": int(time.time()) + 300,
+            "nonce": secrets.token_urlsafe(16),
+            "title": form.title.data,
+            "subject": form.subject.data,
+            "level": form.level.data,
+            "type": form.type.data,
+        }
+        encoded_claims = base64.urlsafe_b64encode(
+            json.dumps(claims, separators=(",", ":")).encode("utf-8")
+        ).rstrip(b"=").decode("ascii")
+        signature = hmac.new(
+            signing_secret.encode("utf-8"),
+            encoded_claims.encode("ascii"),
+            hashlib.sha256,
+        ).hexdigest()
+        token = f"{encoded_claims}.{signature}"
+
+        try:
+            response = requests.post(
+                f"{service_url.rstrip('/')}/upload.php",
+                data={
+                    "title": claims["title"],
+                    "subject": claims["subject"],
+                    "level": claims["level"],
+                    "type": claims["type"],
+                    "upload_token": token,
+                },
+                files={
+                    "pdf": (
+                        file.filename or "upload.pdf",
+                        file.read(),
+                        "application/pdf",
+                    )
+                },
+                timeout=(5, 90),
+            )
+        except requests.RequestException:
+            current_app.logger.exception("Could not reach the PHP PDF upload service")
+            flash("The PDF upload service is unavailable. Please try again later.", "danger")
+            return redirect(url_for('main.admin_dashboard'))
+
+        if response.status_code != 201:
+            current_app.logger.error(
+                "PHP PDF upload service returned HTTP %s", response.status_code
+            )
+            flash("The PDF could not be saved. Please try again.", "danger")
+            return redirect(url_for('main.admin_dashboard'))
+
+        flash("✅ PDF uploaded successfully!", "success")
         return redirect(url_for('main.admin_dashboard'))
+
+    flash("❌ Please provide valid upload details and a PDF file.", "danger")
+    return redirect(url_for('main.admin_dashboard'))
+
+# Download Note
+@main.route('/download/<int:note_id>')
+def download_note(note_id):
+    note_info = db.session.query(
+        Note.id,
+        Note.file_url,
+        Note.pdf_data.isnot(None).label("has_pdf_data"),
+    ).filter_by(id=note_id).first_or_404()
+
+    if note_info.has_pdf_data and current_app.config['PHP_PDF_SERVICE_URL']:
+        return redirect(
+            f"{current_app.config['PHP_PDF_SERVICE_URL'].rstrip('/')}/download.php?id={note_id}"
+        )
+    if note_info.file_url:
+        return redirect(note_info.file_url)
+    if note_info.has_pdf_data:
+        note = Note.query.get_or_404(note_id)
+        return send_file(
+            BytesIO(note.pdf_data),
+            mimetype='application/pdf',
+            as_attachment=True,
+            download_name=f'{note.title}.pdf',
+        )
+    return "PDF file not found", 404
 
 
 # Edit Note
@@ -162,7 +225,7 @@ def browse_notes():
     selected_type = request.args.get('type', '')
     selected_level = request.args.get('level', '')
 
-    query = "SELECT title, subject, type, file_url, id FROM note WHERE 1=1"
+    query = "SELECT title, subject, type, id FROM note WHERE 1=1"
     filters = {}
 
     if search:

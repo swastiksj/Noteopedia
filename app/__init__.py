@@ -1,9 +1,8 @@
-import os
-import cloudinary
 from flask import Flask
 from flask_sqlalchemy import SQLAlchemy
 from flask_login import LoginManager
 from dotenv import load_dotenv
+from sqlalchemy import inspect, text
 
 load_dotenv()  # Load .env file for local development
 
@@ -21,26 +20,18 @@ def create_app():
     db.init_app(app)
     login_manager.init_app(app)
 
-    # Cloudinary configuration (only if credentials are available)
-    if app.config['CLOUDINARY_CLOUD_NAME'] and app.config['CLOUDINARY_API_KEY']:
-        cloudinary.config(
-            cloud_name=app.config['CLOUDINARY_CLOUD_NAME'],
-            api_key=app.config['CLOUDINARY_API_KEY'],
-            api_secret=app.config['CLOUDINARY_API_SECRET']
-        )
-
     # Register routes
     from .routes import main
+    from .models import Note
     app.register_blueprint(main)
 
-    # Setup database + local uploads
+    # Setup database and add PDF storage to databases created by earlier versions.
     with app.app_context():
-        # Create all tables (works for SQLite locally & PostgreSQL on Render)
         db.create_all()
-
-        # Only create upload folder if using SQLite/local dev
-        if "sqlite" in app.config["SQLALCHEMY_DATABASE_URI"]:
-            if not os.path.exists(app.config['UPLOAD_FOLDER']):
-                os.makedirs(app.config['UPLOAD_FOLDER'])
+        note_columns = {column["name"] for column in inspect(db.engine).get_columns("note")}
+        if "pdf_data" not in note_columns:
+            column_type = Note.__table__.c.pdf_data.type.compile(dialect=db.engine.dialect)
+            with db.engine.begin() as connection:
+                connection.execute(text(f"ALTER TABLE note ADD COLUMN pdf_data {column_type}"))
 
     return app
