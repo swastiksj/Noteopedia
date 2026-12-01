@@ -74,8 +74,16 @@ def upload():
         file = form.pdf_file.data
         service_url = current_app.config['PHP_PDF_SERVICE_URL']
         signing_secret = current_app.config['UPLOAD_SIGNING_SECRET']
-        if not service_url or not signing_secret:
-            current_app.logger.error("PHP PDF service URL or upload signing secret is not configured")
+        missing_settings = []
+        if not service_url:
+            missing_settings.append('PHP_PDF_SERVICE_URL')
+        if not signing_secret:
+            missing_settings.append('UPLOAD_SIGNING_SECRET')
+        if missing_settings:
+            current_app.logger.error(
+                "PDF upload service configuration is missing: %s",
+                ", ".join(missing_settings),
+            )
             flash("PDF upload service is not configured. Contact the site administrator.", "danger")
             return redirect(url_for('main.admin_dashboard'))
 

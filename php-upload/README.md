@@ -14,8 +14,11 @@ URL on both Render services.
 
 Deploy the repository Blueprint in `render.yaml`. It creates a separate Docker
 web service for this PHP app and wires its host into Flask as
-`PHP_PDF_SERVICE_URL`. Set the same strong, randomly generated
-`UPLOAD_SIGNING_SECRET` on both services. Keep the secret private.
+`PHP_PDF_SERVICE_URL`. The Blueprint generates one strong signing secret in a
+shared environment group for both services. Sync the Blueprint after changing
+`render.yaml`; keep the generated secret private.
+
+Set `MYSQL_DATABASE_URL` to the same MySQL connection URL on both services.
 
 ## Local setup
 
